@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Секреты и локальные данные
+.env
+*.db
+logs/
+
+# Flutter
+build/
+.dart_tool/
+.idea/
+*.iml

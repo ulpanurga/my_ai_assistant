@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мой AI-помощник — Админ-панель</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1d2330; --muted:#6b7280; --accent:#4f46e5; --err:#dc2626; --line:#e5e7eb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:16px 24px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0 auto 0 0; }
+  input { padding:8px 10px; border:1px solid var(--line); border-radius:8px; min-width:220px; }
+  button { padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  main { padding:24px; max-width:1100px; margin:0 auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:12px; margin-bottom:24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .card .label { color:var(--muted); font-size:13px; }
+  .card .value { font-size:24px; font-weight:600; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width: 800px) { .cols { grid-template-columns:1fr; } }
+  h2 { font-size:15px; margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .bar { height:8px; background:var(--accent); border-radius:4px; }
+  .err { color:var(--err); }
+  #msg { color:var(--err); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Мой AI-помощник · Админ-панель</h1>
+  <input id="token" type="password" placeholder="ADMIN_TOKEN из .env">
+  <button id="load">Обновить</button>
+  <span id="msg"></span>
+</header>
+<main id="content" hidden>
+  <div class="grid" id="totals"></div>
+  <div class="cols">
+    <div class="card"><h2>Запросы за 7 дней</h2><table id="days"></table></div>
+    <div class="card"><h2>Популярные роли AI</h2><table id="roles"></table></div>
+    <div class="card"><h2>Активность пользователей (топ-10)</h2><table id="clients"></table></div>
+    <div class="card"><h2>Последние ошибки</h2><table id="errors"></table></div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "—").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = (n) => Number(n).toLocaleString("ru-RU");
+const time = (iso) => iso ? new Date(iso).toLocaleString("ru-RU") : "—";
+
+try { $("token").value = sessionStorage.getItem("adminToken") || ""; } catch (e) {}
+
+async function load() {
+  const token = $("token").value.trim();
+  try { sessionStorage.setItem("adminToken", token); } catch (e) {}
+  $("msg").textContent = "";
+  const res = await fetch("/api/admin/stats", { headers: { "X-Admin-Token": token } });
+  const data = await res.json();
+  if (!data.success) { $("msg").textContent = data.error.message; $("content").hidden = true; return; }
+  render(data);
+  $("content").hidden = false;
+}
+
+function render(d) {
+  const t = d.totals;
+  const cards = [
+    ["Запросов к AI", fmt(t.requests)], ["Успешных", fmt(t.successful)], ["Ошибок", fmt(t.errors)],
+    ["Диалогов", fmt(t.conversations)], ["Сообщений", fmt(t.messages)], ["Пользователей", fmt(t.uniqueClients)],
+    ["Токены (вход)", fmt(t.promptTokens)], ["Токены (выход)", fmt(t.completionTokens)],
+    ["Расходы, USD", "$" + t.estimatedCostUsd.toFixed(4)], ["Ср. время ответа", fmt(t.avgResponseMs) + " мс"],
+  ];
+  $("totals").innerHTML = cards.map(([l, v]) =>
+    `<div class="card"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("")
+    + `<div class="card"><div class="label">Модель</div><div class="value" style="font-size:15px">${esc(d.model)}</div></div>`;
+
+  const max = Math.max(1, ...d.byDay.map(x => x.requests));
+  $("days").innerHTML = "<tr><th>Дата</th><th></th><th class=num>Запросы</th><th class=num>Ошибки</th></tr>" +
+    d.byDay.map(x => `<tr><td>${x.date}</td><td style="width:40%"><div class="bar" style="width:${x.requests / max * 100}%"></div></td>
+      <td class=num>${x.requests}</td><td class="num ${x.errors ? "err" : ""}">${x.errors}</td></tr>`).join("");
+
+  $("roles").innerHTML = "<tr><th>Роль</th><th class=num>Запросы</th></tr>" +
+    (d.byRole.map(x => `<tr><td>${esc(x.role)}</td><td class=num>${x.requests}</td></tr>`).join("") || "<tr><td colspan=2>Нет данных</td></tr>");
+
+  $("clients").innerHTML = "<tr><th>Клиент</th><th class=num>Запросы</th><th class=num>Токены</th><th>Последний раз</th></tr>" +
+    (d.topClients.map(x => `<tr><td>${esc(x.clientId)}</td><td class=num>${x.requests}</td><td class=num>${fmt(x.tokens)}</td><td>${time(x.lastSeen)}</td></tr>`).join("")
+     || "<tr><td colspan=4>Нет данных</td></tr>");
+
+  $("errors").innerHTML = "<tr><th>Время</th><th>Код</th><th>Эндпоинт</th></tr>" +
+    (d.recentErrors.map(x => `<tr><td>${time(x.time)}</td><td class=err>${esc(x.code)}</td><td>${esc(x.endpoint)}</td></tr>`).join("")
+     || "<tr><td colspan=3>Ошибок нет</td></tr>");
+}
+
+$("load").onclick = load;
+$("token").addEventListener("keydown", e => { if (e.key === "Enter") load(); });
+if ($("token").value) load();
+</script>
+</body>
+</html>

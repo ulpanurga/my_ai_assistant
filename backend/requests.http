@@ -1,0 +1,58 @@
+@host = http://localhost:8000
+
+### Проверка сервера
+GET {{host}}/api/health
+
+### Отправить сообщение
+POST {{host}}/api/chat
+Content-Type: application/json
+X-Client-Id: test-device
+
+{
+  "message": "Что такое Flutter?",
+  "conversationId": "conv_001",
+  "role": "teacher"
+}
+
+### Продолжить тот же диалог (AI помнит контекст)
+POST {{host}}/api/chat
+Content-Type: application/json
+
+{
+  "message": "Приведи короткий пример кода",
+  "conversationId": "conv_001"
+}
+
+### Streaming
+POST {{host}}/api/chat/stream
+Content-Type: application/json
+
+{
+  "message": "Расскажи про Dart в 3 предложениях",
+  "role": "programmer"
+}
+
+### Ошибка валидации (пустое сообщение)
+POST {{host}}/api/chat
+Content-Type: application/json
+
+{ "message": "   " }
+
+### Список чатов
+GET {{host}}/api/conversations
+
+### Открыть чат
+GET {{host}}/api/conversations/conv_001
+
+### Новый чат
+POST {{host}}/api/conversations
+Content-Type: application/json
+
+{ "role": "translator" }
+
+### Удалить чат
+DELETE {{host}}/api/conversations/conv_001
+
+### Статистика (поставьте свой ADMIN_TOKEN)
+GET {{host}}/api/admin/stats
+X-Admin-Token: придумайте_пароль
